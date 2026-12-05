@@ -33,5 +33,3 @@ kubePrometheus:
 
 cloud:
   local: {}
-
-
