@@ -1,0 +1,16 @@
+apiVersion: ha.homeassistant.io/v1
+kind: HomeAssistantConfiguration
+metadata:
+  name: home
+  namespace: homeassistant
+spec:
+  homeAssistantRef:
+    name: home
+  reloadStrategy: auto
+  configuration: |
+    homeassistant:
+      name: Home
+      latitude: 55.663304
+      longitude: 12.469224
+      unit_system: metric
+      time_zone: Europe/copenhagen

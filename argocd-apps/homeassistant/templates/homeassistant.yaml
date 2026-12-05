@@ -1,0 +1,17 @@
+apiVersion: ha.homeassistant.io/v1
+kind: HomeAssistant
+metadata:
+  name: home
+  namespace: homeassistant
+spec:
+  version: "stable"
+  storage:
+    size: 5Gi
+  service:
+    type: ClusterIP
+  bootstrap:
+    enabled: true
+    credentials:
+      secretRef:
+        name: ha-admin
+    createApiToken: true
