@@ -4,6 +4,9 @@ metadata:
   name: home
   namespace: homeassistant
 spec:
+  alpha:
+    devices:
+      - hostPath: /dev/ttyUSB0
   version: "stable"
   storage:
     size: 5Gi
