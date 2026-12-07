@@ -7,7 +7,7 @@ spec:
   destination:
     namespace: ecommerce
     server: https://kubernetes.default.svc
-  project: personal
+  project: default
   sources:
     - repoURL: git@github.com:KlavsKlavsen/kubeaid-config-klavs.git
       path: argocd-apps/ecommerce
