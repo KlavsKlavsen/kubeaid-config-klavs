@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ecommerce
+  namespace: argocd
+spec:
+  destination:
+    namespace: ecommerce
+    server: https://kubernetes.default.svc
+  project: personal
+  sources:
+    - repoURL: git@github.com:KlavsKlavsen/kubeaid-config-klavs.git
+      path: argocd-apps/ecommerce
+      targetRevision: HEAD
+      helm:
+        valueFiles:
+          - $values/k8s/opi5/argocd-apps/values-ecommerce.yaml
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
