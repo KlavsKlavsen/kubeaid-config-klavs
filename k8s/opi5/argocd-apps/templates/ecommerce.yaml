@@ -14,7 +14,7 @@ spec:
       targetRevision: HEAD
       helm:
         valueFiles:
-          - k8s/opi5/argocd-apps/values-ecommerce.yaml
+          - /k8s/opi5/argocd-apps/values-ecommerce.yaml
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
