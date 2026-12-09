@@ -4,6 +4,10 @@ seeds:
   enabled: true
 bundledPostgres:
   enabled: false
+postgres:
+  host: ecommerce-rw
+  user: ecommerce
+  database: ecommerce
 
 # setup cnpg managed pgsql
 global:
