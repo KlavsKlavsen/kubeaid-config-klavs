@@ -11,4 +11,4 @@ version: 0.2.0
 dependencies:
   - name: kubeaid-addons
     version: 1.1.0
-    repository: https://github.com/Obmondo/KubeAid/tree/master/argocd-helm-charts/kubeaid-addons
+    repository: file://../kubeaid-addons

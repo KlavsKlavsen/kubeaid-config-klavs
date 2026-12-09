@@ -1,0 +1,571 @@
+---
+# kubeaid-addons values.yaml
+# All values default to disabled/empty. Override in your kubeaid-config-<id> private repo.
+# See README.md for full usage documentation.
+
+# default-deny
+# Namespace-wide Cilium default-deny policy. Rendered ONLY by the standalone
+# kubeaid-addons ArgoCD app — never when this chart is used as a subchart.
+defaultDeny:
+  # -- Enable default-deny rendering. Must be explicitly set to true.
+  enabled: false
+
+  # -- Map of namespaces to configure. Each entry renders one CiliumNetworkPolicy
+  # named `default-deny` in that namespace.
+  # A namespace with no excluded pods gets `endpointSelector: {}` (full deny for all pods).
+  # Use `excludedPods` to carve out pods that need unrestricted network access.
+  namespaces: {}
+
+# global
+# Shared values consumed by all templates and the network-policies subchart.
+global:
+  # netpol
+  netpol:
+    # -- Master switch. Set to true to enable any CiliumNetworkPolicy rendering.
+    enabled: false
+
+    # -- Helm release name used to build policy names and label selectors.
+    # Should match the Helm release name used by the application chart.
+    releaseName: ""
+
+    # -- Traefik ingress controller selector. Used by components that expose an HTTP/HTTPS endpoint.
+    traefik:
+      # -- Namespace where Traefik pods run.
+      namespace: traefik
+      # -- Labels that uniquely identify Traefik pods (Cilium identity keys).
+      labels:
+        "k8s:app.kubernetes.io/name": traefik
+        "k8s:app.kubernetes.io/instance": traefik
+
+    # -- Prometheus pod selector (namespace + labels) for metrics scrape ingress to workloads.
+    prometheus:
+      namespace: monitoring
+      labels:
+        "k8s:app.kubernetes.io/name": prometheus
+
+  # fqdns
+  # External FQDNs used in egress rules. Set in your private values file.
+  telegram:
+    # -- FQDN for Telegram API egress
+    url: ""
+
+  keycloak:
+    # -- FQDN for Keycloak egress
+    url: ""
+
+  grafana:
+    # -- FQDN for grafana.com plugin download egress
+    url: ""
+    # -- Enable CiliumNetworkPolicy for Grafana
+    netpol: false
+
+  googleStorage:
+    # -- FQDN for Google Cloud Storage egress
+    url: ""
+
+  # postgresql
+  # Provisions a CloudNativePG Cluster resource.
+  # Requires the cloudnative-pg operator to be installed in the cluster.
+  postgresql:
+    monitoring:
+      enablePodMonitor: true
+    # -- Provision a CNPG Cluster resource.
+    enabled: false
+
+    # -- Enable the PostgreSQL CiliumNetworkPolicy (requires global.netpol.enabled)
+    netpol: false
+
+    # -- Name of the CNPG Cluster resource
+    instanceName: ""
+
+    # -- Number of PostgreSQL instances in the cluster
+    instances: 1
+
+    # -- PostgreSQL image, e.g. ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie.
+    # Empty lets the CNPG operator pick its default, but only once: it is written
+    # into the Cluster at creation and never updated by operator upgrades.
+    # Changing it to a newer minor of the same major does a rolling update.
+    imageName: ""
+
+    # -- REFER : https://cloudnative-pg.io/docs/1.27/scheduling/#requiring-pod-anti-affinity.
+    podAntiAffinityType: required
+
+    # -- Pod securityContext for every pod CNPG creates (instances and the
+    # initdb/join jobs). Empty keeps the operator default. When set it replaces
+    # that default instead of merging into it, so restate runAsUser/runAsGroup/
+    # fsGroup 26, runAsNonRoot and seccompProfile. Use it to set an
+    # appArmorProfile on nodes whose container AppArmor profile breaks postgres.
+    podSecurityContext: {}
+
+    # -- postgresql.conf settings, passed to the Cluster's spec.postgresql.parameters.
+    # Empty keeps the postgres defaults (shared_buffers 128MB, max_connections 100),
+    # which are too small for large databases. CNPG rejects a few settings it
+    # manages itself (listen_addresses, port, wal_level, ...). Quote numbers,
+    # helm turns big unquoted ones into 1e+06. Example:
+    #   shared_buffers: 512MB
+    #   effective_cache_size: 1536MB
+    #   max_connections: "200"
+    parameters: {}
+
+    # -- Primary database name created during initdb
+    database: app
+
+    # -- Database owner created during initdb
+    owner: app
+
+    # -- SQL run inside the application database right after initdb, for
+    # extensions an app needs (CREATE EXTENSION requires superuser, so the
+    # app cannot do it itself). Only runs on a fresh bootstrap.
+    postInitApplicationSQL: []
+
+    # -- Name of an existing kubernetes.io/basic-auth Secret holding the owner's
+    # credentials. Omit to let CNPG generate them into <instanceName>-pgsql-app.
+    # Set it when the password must be known ahead of time, e.g. an app that
+    # takes a full connection URL from a sealed Secret.
+    existingSecret: ""
+
+    # -- PVC size for each PostgreSQL instance
+    size: 2Gi
+
+    # -- StorageClass for PVCs. Omit to use the cluster default.
+    # storageClass: ""
+
+    # -- Resource requests and limits
+    resources:
+      requests:
+        memory: 500Mi
+        cpu: 100m
+      limits:
+        memory: 800Mi
+        cpu: "2"
+
+    # -- Set to true to bootstrap a cluster from an existing backup.
+    # When enabled the cluster name gets a "-recover" suffix.
+    recover:
+      enabled: false
+
+    # -- Backup configuration via Barman object store.
+    backups:
+      # -- Enable scheduled backups (daily at midnight, 30d retention).
+      enabled: false
+      # cloud: aws          # "aws" or "azure"
+      # destinationPath: "" # e.g. s3://my-bucket/postgres
+      # endpointURL: ""     # object store endpoint
+      # secretName: ""      # Kubernetes Secret holding cloud credentials
+
+    # -- Logical backup configuration that uses ghcr.io/obmondo/postgres-logical-backup.
+    # Dumps are written to <bucket>/cnpg/<scope>/logical_backups/.
+    logicalbackup:
+      enabled: false
+
+      # -- Extra environment variables appended to the logical-backup container.
+      # Each entry is a standard core/v1 EnvVar. Useful for S3-compatible stores
+      # that reject the aws-cli v2 default integrity checksums (e.g. s3proxy):
+      #   extraEnv:
+      #     - name: AWS_REQUEST_CHECKSUM_CALCULATION
+      #       value: when_required
+      #     - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+      #       value: when_required
+      extraEnv: []
+
+    # -- Client applications allowed to connect on port 5432.
+    # Each entry is a map of pod label selectors for the client pod.
+    clients: []
+
+    # -- CNPG operator pod selector for webhook traffic (port 8000).
+    cnpg:
+      namespace: cloudnative-pg
+
+  # mongodb
+  # Provisions a MongoDBCommunity resource.
+  # Requires the MongoDB Community operator to be installed in the cluster.
+  mongodb:
+    # -- Provision a MongoDBCommunity resource. For more than one independent
+    # replica set in the same release (e.g. one app needing several
+    # databases), leave this false and use `instances` below instead — or set
+    # both; every enabled instance (this one plus every enabled entry of
+    # `instances`) is provisioned side by side.
+    enabled: false
+
+    # -- Enable the MongoDB CiliumNetworkPolicy (requires global.netpol.enabled)
+    netpol: false
+
+    # -- Name of the MongoDBCommunity resource / replica set.
+    instanceName: ""
+
+    # -- Name of the ServiceAccount the MongoDB pods run as. Only written to
+    # the MongoDBCommunity when set. The MongoDB Controllers for Kubernetes
+    # (mongodb-kubernetes) operator re-applies "mongodb-kubernetes-appdb" to
+    # the StatefulSet on every reconcile regardless of what's requested, so
+    # this chart always provisions that ServiceAccount/Role/RoleBinding for
+    # you; setting a name here additionally provisions RBAC for that name.
+    serviceAccountName: ""
+
+    # -- Number of MongoDB replica set members.
+    replicas: 2
+
+    # -- MongoDB server version. Deliberately not bumped here: MongoDB only
+    # supports upgrading one major at a time, so pin it per instance.
+    version: "4.4.1"
+
+    # -- PVC for the mongod data directory. `size` is required — there is no
+    # default, since the right size depends entirely on your workload.
+    # `storageClass` is optional; omit it to use the cluster default.
+    dataVolume:
+      size: 5Gi
+      # storageClass: ""
+
+    # -- Optional second PVC for the mongod logs directory, same shape as
+    # dataVolume. Omit `logsVolume` entirely to keep mongod logging to the
+    # data volume (or stdout) instead of provisioning a dedicated one.
+    # logsVolume:
+    #   size: 1Gi
+
+    # -- TLS for client connections, backed by cert-manager (a self-signed CA
+    # scoped to this instance, not the generic global.tlsChains helper).
+    # Requires cert-manager installed in the cluster.
+    tls:
+      enabled: false
+      # optional: false            # allow non-TLS connections during a rollout/migration
+      # caSecretName: ""           # optional — defaults to <instanceName>-ca
+      # certSecretName: ""         # optional — defaults to <instanceName>-tls
+      # -- Certificate lifetimes. The CA is deliberately long-lived: on
+      # cert-manager's 90-day default it would rotate its keypair while the
+      # leaf still chains to the old one, and every client fails with
+      # UntrustedRoot. Override these to match an existing Certificate when
+      # migrating an already-running instance onto this chart, so the CA
+      # isn't reissued underneath it.
+      # caDuration: 43800h         # default 5 years
+      # caRenewBefore: 2160h       # default 90 days
+      # certDuration: 8760h        # default 1 year
+      # certRenewBefore: 720h      # default 30 days
+
+    # -- Application users/databases created by the operator on this replica
+    # set. Each entry needs its own generated-password Secret — see the
+    # `mongodb-secret.yaml` pattern (secret-generator.v1.mittwald.de) in
+    # consumer charts, or point passwordSecretRef at a Secret you manage
+    # yourself. passwordSecretRef.key defaults to "password" (matching the
+    # mittwald generator's own default key) if omitted.
+    # users:
+    #   - name: app-user
+    #     db: app
+    #     passwordSecretRef:
+    #       name: my-app-mongodb-credentials
+    #       # key: password
+    #     roles:
+    #       - name: readWrite
+    #         db: app
+    #     scramCredentialsSecretName: app-user-scram
+    users: []
+
+    # -- Additional labels added to MongoDB pods. Built-in labels are also added.
+    podLabels: {}
+
+    # -- MongoDB agent log level. Only written to the MongoDBCommunity when
+    # set; the operator's own default is INFO.
+    # agent:
+    #   logLevel: INFO
+
+    # -- Client applications allowed to connect on port 27017.
+    # Each entry is { namespace: "<ns>" (optional), selectorLabels: { ... } }.
+    clients: []
+
+    # -- Optional MongoDB operator pod selector if you need explicit operator-to-db traffic.
+    operator:
+      selectorLabels: {}
+
+    # -- Logical backup (mongodump) via ghcr.io/obmondo/mongodb-backup.
+    # Renders on `logicalbackup.enabled` ALONE — it does NOT require
+    # `mongodb.enabled`, so it can back up an existing, externally-managed
+    # MongoDBCommunity without this chart provisioning one.
+    logicalbackup:
+      enabled: false
+      # image:
+      #   repository: ghcr.io/obmondo/mongodb-backup
+      #   tag: v1.3.0
+      # schedule: "45 03 * * *"
+      # provider: s3                 # "s3" or "az"
+      # secretName: ""               # holds MONGO_URI, MONGO_COMPLETE, and (s3) AWS_SECRET_ACCESS_KEY / (az) AZURE_*
+      # awsAccessKeyIdSecretName: "" # (s3) secret holding AWS_ACCESS_KEY_ID
+      # s3bucket: ""
+      # s3backuppath: ""             # S3_PATH prefix within the bucket
+      # s3endpoint: ""               # custom endpoint (e.g. in-cluster s3proxy)
+      # s3region: us-east-1
+      # useiamrole: false
+      # -- Extra env vars appended to the backup container. Needed for
+      # S3-compatible stores that reject aws-cli v2 default checksums (s3proxy):
+      #   extraEnv:
+      #     - name: AWS_REQUEST_CHECKSUM_CALCULATION
+      #       value: when_required
+      #     - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+      #       value: when_required
+      extraEnv: []
+
+    # -- Additional, independent MongoDBCommunity replica sets provisioned in
+    # this same release — e.g. an app that needs a separate database per
+    # microservice. Each entry takes every field documented above for the
+    # single `mongodb` block (instanceName, replicas, version, dataVolume,
+    # logsVolume, tls, users, resources, podLabels, clients, operator,
+    # logicalbackup, netpol) plus its own `enabled` flag; entries are fully
+    # self-contained and do NOT inherit unset fields from the block above.
+    # instances:
+    #   - enabled: true
+    #     instanceName: my-app-orders-db
+    #     dataVolume: { size: 5Gi }
+    #     logsVolume: { size: 1Gi }
+    #     users: [...]
+    #   - enabled: true
+    #     instanceName: my-app-search-db
+    #     dataVolume: { size: 10Gi }
+    #     logsVolume: { size: 1Gi }
+    #     users: [...]
+    instances: []
+
+  # rabbitmq
+  # Provisions a RabbitmqCluster resource.
+  # Requires the rabbitmq-cluster-operator to be installed in the cluster.
+  rabbitmq:
+    # -- Provision a RabbitmqCluster resource.
+    enabled: false
+
+    # -- Enable the RabbitMQ CiliumNetworkPolicy (requires global.netpol.enabled)
+    netpol: false
+
+    # -- Name of the RabbitmqCluster resource
+    instanceName: ""
+
+    # -- Number of RabbitMQ replicas (use odd numbers for quorum: 1, 3, 5)
+    replicas: 1
+
+    # -- Additional rabbitmq.conf key-value pairs
+    additionalConfig: {}
+
+    # -- Resource requests and limits
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+
+  # component netpols
+  # Per-component CiliumNetworkPolicy flags. All require global.netpol.enabled: true.
+  engine:
+    # -- Enable CiliumNetworkPolicy for the oncall-engine component
+    netpol: false
+
+  celery:
+    # -- Enable CiliumNetworkPolicy for the oncall-celery component
+    netpol: false
+
+  redis:
+    # -- Enable CiliumNetworkPolicy for Redis
+    netpol: false
+
+  whoami:
+    # -- Enable CiliumNetworkPolicy for whoami (allows ingress from Traefik on port 80)
+    netpol: false
+
+  # prometheusLinuxaid
+  # CiliumNetworkPolicies for a single prometheus-linuxaid deployment.
+  # Requires global.netpol.enabled: true.
+  # Each ArgoCD app instance manages exactly one namespace — set namespace below.
+  # Renders three policies: prometheus, grafana, alertmanager.
+  prometheusLinuxaid:
+    # -- Enable CiliumNetworkPolicies for the configured prometheus-linuxaid namespace.
+    netpol: false
+
+    alertmanager:
+      # -- FQDN for the Obmondo alerting webhook (egress on port 443).
+      webhookFQDN: "" # e.g. alerts.obmondo.com
+
+    prometheus:
+      # -- Extra namespaces Prometheus should scrape beyond the hardcoded puppetserver namespace.
+      # Each entry is either a plain string (namespace name) or a map with `namespace` and `ports`.
+      additionalScrapeNamespaces: []
+      # Example:
+      #   - my-app-namespace
+      #   - namespace: another-ns
+      #     ports:
+      #       - "8080"
+
+  # argocd
+  # Baseline CiliumNetworkPolicy for Argo CD (charts/network-policies/templates/networkpolicy-argocd.yaml).
+  # Requires global.netpol.enabled: true. Uses global.netpol.traefik / global.netpol.prometheus like other netpols.
+  argocd:
+    # -- Enable Argo CD baseline CiliumNetworkPolicy
+    netpol: false
+    # -- Namespace where Argo CD runs (policy metadata.namespace and pod namespace in rules)
+    namespace: argocd
+    # -- Labels selecting Argo CD pods (endpointSelector and internal fromEndpoints/toEndpoints)
+    endpointSelectorLabels:
+      app.kubernetes.io/part-of: argocd
+    # -- kubeaid-agent client ingress (namespace + labels; nested like other clients)
+    kubeaidAgent:
+      namespace: monitoring
+      labels:
+        "k8s:app.kubernetes.io/name": kubeaid-agent
+
+    # -- Optional: allow Prometheus blackbox-exporter synthetic probes (HTTP/TCP to server, repo-server, redis).
+    # Set enabled: true and labels to match your blackbox pod (kubectl get pod -n monitoring -l ... --show-labels).
+    blackboxExporter:
+      enabled: false
+      namespace: monitoring
+      labels:
+        "k8s:app.kubernetes.io/name": blackbox-exporter
+
+    # -- Git hosts allowed for Argo CD repo access over HTTPS/SSH (egress toFQDNs).
+    gitFQDNs: []
+
+  # relate
+  # CiliumNetworkPolicy for the Relate application pod.
+  # Requires global.netpol.enabled: true.
+  relate:
+    # -- Enable CiliumNetworkPolicy for the Relate app pod.
+    netpol: false
+
+    # -- Base set of external FQDNs allowed on port 443. Set defaults here in the chart values.
+    egressFQDNs: []
+
+    # -- Additional FQDNs appended to egressFQDNs at render time. Set environment-specific
+    # hosts here in the private kubeaid-config values without repeating the defaults.
+    extraEgressFQDNs: []
+
+    # -- SMTP egress for outbound mail.
+    smtp:
+      # -- Enable SMTP egress rule.
+      enabled: true
+      # -- SMTP port (default 587).
+      port: "587"
+
+  # openobserve
+  # CiliumNetworkPolicies for OpenObserve (router, data plane, dex, NATS, OpenFGA).
+  # Requires global.netpol.enabled: true. Rendered from the openobserve parent chart
+  # (kubeaid-addons subchart). Enable global.postgresql.netpol for CNPG rules.
+  openobserve:
+    # -- Enable OpenObserve CiliumNetworkPolicies
+    netpol: false
+
+    # -- HTTP/gRPC ports (defaults match upstream openobserve chart config)
+    httpPort: "5080"
+    grpcPort: "5081"
+    dexPort: "5556"
+
+    # -- In-cluster sources allowed to send logs/metrics/traces to OpenObserve
+    ingestors: []
+    # - namespace: openobserve
+    #   labels:
+    #     app.kubernetes.io/name: opentelemetry-collector
+    #   extraPorts:
+    #     - port: "4317"
+    #       protocol: TCP
+
+    postgres:
+      # -- cnpg.io/cluster label on Postgres pods (must match CNPG Cluster metadata.name)
+      cnpgCluster: ""
+      cnpgOperator:
+        enabled: false
+        namespace: cloudnative-pg
+        labels: {}
+
+    s3:
+      enabled: false
+      storageFQDNs: []
+
+    nats:
+      enabled: true
+      port: "4222"
+
+    etcd:
+      enabled: false
+
+    opentelemetryOperator:
+      enabled: false
+      instance: opentelemetry-operator
+      webhookPort: "9443"
+      metricsPort: "8443"
+
+    openfga:
+      enabled: false
+      httpPort: "8080"
+      grpcPort: "8081"
+
+    dex:
+      keycloakFQDNs: []
+
+    azure:
+      enabled: false
+      storageFQDNs: []
+
+  graylog:
+    # -- Enable CiliumNetworkPolicy for Graylog.
+    netpol: false
+
+  # blackbox
+  blackbox:
+    # -- Master switch. Set to true to render Probe resources.
+    enabled: false
+
+    # -- List of probe groups, one Probe resource per module.
+    probes: []
+    # - module: http_2xx
+    #   urls:
+    #     - https://myapp.example.com
+    # - module: http_4xx
+    #   urls:
+    #     - https://auth.example.com
+
+  # harbor
+  harbor:
+    # Enable Harbor network policies
+    netpol: false
+    # -- FQDN for Harbor egress (e.g. grafana plugin pull); set in your private values file
+    url: ""
+
+  # sonarqube
+  sonarqube:
+    # -- Enable SonarQube network policies
+    netpol: false
+
+  # tlsChains
+  # Generic cert-manager TLS chains using a selfSigned CA.
+  # Each entry creates: selfSigned Issuer + CA Certificate + CA-backed Issuer + leaf Certificate.
+  # dnsNames is the service name — auto-generates 5 standard K8s DNS SANs.
+  # namespace defaults to the Helm release namespace if omitted.
+  # Requires cert-manager installed in the cluster.
+  tlsChains: []
+  # - name: opensearch              # base name for all resources
+  #   dnsNames: opensearch-cluster-master  # auto-generates standard K8s DNS SANs
+  #   caSecretName: ""              # optional — defaults to <name>-ca-tls
+  #   leafSecretName: ""            # optional — defaults to <name>-tls
+
+  # priorityClass
+  # Generic PriorityClass entries. Useful for shared infra a whole cluster ends up
+  # depending on (e.g. a pull-through image cache), so its pods aren't evicted first
+  # under node pressure.
+  priorityClass:
+    # -- Master switch. Set to true to render PriorityClass resources.
+    enabled: false
+
+    # -- List of PriorityClass entries.
+    entries: []
+    # - name: harbor-critical
+    #   value: 900000
+    #   description: "Used by Harbor components; cluster-wide image pulls may depend on Harbor's availability."
+
+  # podDisruptionBudget
+  # Generic PodDisruptionBudget entries, one PDB per entry. Only enable an entry for
+  # a component whose replica count is >= 2 - with a single replica, maxUnavailable: 1
+  # (or minAvailable: 1) blocks voluntary node drains/evictions entirely.
+  podDisruptionBudget:
+    # -- Master switch. Set to true to render PodDisruptionBudget resources.
+    enabled: false
+
+    # -- List of PodDisruptionBudget entries. Each renders one PDB in the release namespace.
+    # Set either maxUnavailable (default) or minAvailable per entry, not both.
+    entries: []
+    # - name: harbor-core
+    #   maxUnavailable: 1
+    #   matchLabels:
+    #     component: core
