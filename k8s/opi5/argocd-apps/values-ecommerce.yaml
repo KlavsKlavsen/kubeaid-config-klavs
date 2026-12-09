@@ -2,3 +2,36 @@ config:
   baseURL: http://localhost:8080 
 seeds:
   enabled: true
+bundledPostgres:
+  enabled: false
+
+# setup cnpg managed pgsql
+global:
+  netpol:
+    enabled: false
+  postgresql:
+    enabled: true
+    instanceName: ecommerce
+    monitoring:
+      enablePodMonitor: true
+    instances: 1
+    size: 2Gi
+    recover:
+      enabled: false
+    database: ecommerce
+    owner: ecommerce
+    backups:
+      enabled: false
+      schedule: "0 2 * * *"
+      retentionPolicy: 30d
+    logicalbackup:
+      enabled: false
+      schedule: "0 2 * * *"
+      provider: s3
+      retention: "30d"
+    resources:
+      limits:
+        memory: 256Mi
+      requests:
+        memory: 256Mi
+        cpu: 100m

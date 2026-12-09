@@ -8,3 +8,7 @@ sources:
 - https://github.com/golang-app/ecommerce
 type: application
 version: 0.2.0
+dependencies:
+  - name: kubeaid-addons
+    version: 1.1.0
+    repository: file://../kubeaid-addons
