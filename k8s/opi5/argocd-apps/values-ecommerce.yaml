@@ -39,3 +39,17 @@ global:
       requests:
         memory: 256Mi
         cpu: 100m
+    # The node's containerd AppArmor profile (Ubuntu 26.04) denies signals between
+    # processes in the same container (peer label "cri-containerd.apparmor.d//&unconfined"),
+    # so Postgres can't signal its own backends and initdb never finishes. Run every
+    # CNPG pod unconfined; the rest restates CNPG's default, which this replaces.
+    # Drop once the node's containerd profile is fixed.
+    podSecurityContext:
+    	runAsUser: 26
+    	runAsGroup: 26
+    	fsGroup: 26
+    	runAsNonRoot: true
+    	seccompProfile:
+    	  type: RuntimeDefault
+    	appArmorProfile:
+    	  type: Unconfined
